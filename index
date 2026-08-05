@@ -1,466 +1,233 @@
-'use strict';
-
-const STORAGE_KEY = 'attendance-github-v1';
-const WORK_TYPES = ['','出勤','休日出勤','公休','有休','午前半休','午後半休','代休','特休'];
-const HOLIDAY_TYPES = ['勤務日','所定休日','法定休日','会社休業日'];
-
-const defaults = {
-  settings: {
-    year: 2026, holidayTarget: 110, paidLeave: 15, standardHours: 8,
-    baseBreak: 1, extraBreak: 0.25, extraBreakAt: '18:00', compPerHolidayWork: 1,
-    roundMinutes: 15, roundStart: '切上', roundEnd: '切捨',
-    monthlyLimit: 45, annualLimit: 360,
-    earlyStart: '05:00', standardStart: '08:30', standardEnd: '17:30', nightStart: '22:00', nightEnd: '05:00'
-  },
-  records: {}, calendarOverrides: {}
-};
-
-let state = loadState();
-let calendarCursor = new Date();:root {
-  --navy:#17324d; --blue:#2f75b5; --light:#eaf3f8; --border:#d7dee5;
-  --text:#1f2933; --muted:#66788a; --danger:#fde9e7; --warning:#fff2cc;
-  --good:#e2f0d9; --surface:#fff; --bg:#f4f7fa;
-}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-button,input,select{font:inherit}
-button{cursor:pointer}
-.app-header{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:18px 24px;background:var(--navy);color:white}
-.app-header h1{margin:0;font-size:1.35rem}.app-header p{margin:4px 0 0;opacity:.8;font-size:.9rem}
-.header-actions,.button-row,.inline-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.primary,.secondary,.danger-button,.file-button{border:1px solid transparent;border-radius:9px;padding:9px 13px;font-weight:700}
-.primary{background:var(--blue);color:#fff}.secondary,.file-button{background:#fff;color:var(--navy);border-color:var(--border)}
-.danger-button{background:#a61b1b;color:white}.file-button input{display:none}
-.tabs{display:flex;gap:4px;padding:8px 16px;background:white;border-bottom:1px solid var(--border);overflow:auto}
-.tab{border:0;background:transparent;padding:10px 14px;border-radius:8px;white-space:nowrap}.tab.active{background:var(--light);font-weight:700;color:var(--navy)}
-main{padding:18px;max-width:1500px;margin:auto}.view{display:none}.view.active{display:block}
-.panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px}.wide-panel{max-width:none}
-.panel h2,.panel h3{margin-top:0}.panel-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px}
-.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.metric{background:white;border:1px solid var(--border);border-radius:13px;padding:15px}.metric span{display:block;color:var(--muted);font-size:.85rem}.metric strong{display:block;font-size:1.55rem;margin-top:5px}.metric.danger{background:var(--danger)}.metric.warning{background:var(--warning)}.metric.good{background:var(--good)}
-.form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.settings-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.span-2{grid-column:span 2}
-label{display:flex;flex-direction:column;gap:5px;font-weight:650;font-size:.9rem}input,select{width:100%;border:1px solid var(--border);border-radius:9px;padding:9px;background:#fff;color:var(--text)}
-.calculation-preview{margin:15px 0;padding:12px;border-radius:10px;background:var(--light);display:flex;gap:18px;flex-wrap:wrap}.calculation-preview span{white-space:nowrap}
-.badge{display:inline-block;padding:5px 9px;border-radius:999px;background:var(--light);font-size:.85rem;font-weight:700}.hint{color:var(--muted);font-size:.9rem}
-.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.calendar-head{text-align:center;font-weight:700;color:var(--muted);padding:6px}.calendar-day{min-height:92px;border:1px solid var(--border);border-radius:9px;background:white;padding:8px;text-align:left}.calendar-day.empty{background:transparent;border-color:transparent}.calendar-day .date{font-weight:700}.calendar-day .type{font-size:.78rem;margin-top:5px}.calendar-day .name{font-size:.75rem;color:var(--muted);margin-top:3px}.calendar-day.workday{background:var(--light)}.calendar-day.holiday{background:var(--danger)}.calendar-day.today{outline:3px solid var(--blue)}
-.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:10px}table{border-collapse:collapse;width:100%;min-width:900px;background:white}th,td{border-bottom:1px solid var(--border);border-right:1px solid var(--border);padding:7px 8px;text-align:right;white-space:nowrap;font-size:.84rem}th{position:sticky;top:0;background:var(--navy);color:white;z-index:1;text-align:center}td:first-child,td:nth-child(2),td:nth-child(3){text-align:left}tr.period-start td{border-top:3px solid var(--navy)}tr.calendar-holiday td:nth-child(-n+2){background:var(--danger)}tr.calendar-workday td:nth-child(-n+2){background:var(--light)}.work-type{font-weight:700}.type-出勤{background:var(--good)}.type-休日出勤{background:var(--danger);color:#9c0006}.type-公休{background:#e7e6e6}.type-有休{background:var(--warning)}.type-代休{background:#e4dfec;color:#7030a0}.balance-positive{background:var(--danger);color:#9c0006;font-weight:800}
-dialog{border:0;border-radius:14px;padding:0;box-shadow:0 20px 70px rgba(0,0,0,.28);max-width:420px;width:calc(100% - 30px)}dialog::backdrop{background:rgba(0,0,0,.35)}dialog form{padding:20px;display:grid;gap:14px}
-#toast{position:fixed;right:20px;bottom:20px;background:var(--navy);color:white;border-radius:9px;padding:10px 14px;opacity:0;pointer-events:none;transition:.2s}#toast.show{opacity:1}
-@media(max-width:900px){.metric-grid{grid-template-columns:repeat(2,1fr)}.form-grid,.settings-grid{grid-template-columns:repeat(2,1fr)}.app-header{align-items:flex-start;flex-direction:column}.calendar-day{min-height:75px;padding:5px}.calendar-day .name{display:none}}
-@media(max-width:560px){main{padding:10px}.metric-grid,.form-grid,.settings-grid{grid-template-columns:1fr}.span-2{grid-column:auto}.panel-heading{align-items:flex-start;flex-direction:column}.calendar-grid{gap:2px}.calendar-day{min-height:62px;border-radius:5px;font-size:.8rem}.calendar-day .type{font-size:.65rem}}
-
-let calendarEditingDate = null;
-
-function clone(v){ return JSON.parse(JSON.stringify(v)); }
-function loadState(){
-  try { return Object.assign(clone(defaults), JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
-  catch { return clone(defaults); }
-}
-function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }<!doctype html>
+<!doctype html>
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#17324d">
-  <title>勤怠・休日管理</title>
+  <meta name="description" content="個人・小規模事業者向け勤怠管理PWA">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <title>勤怠管理</title>
 </head>
 <body>
   <header class="app-header">
     <div>
-      <h1>勤怠・休日管理</h1>
-      <p id="periodLabel">4月21日開始・毎月20日締め</p>
+      <h1>勤怠管理</h1>
+      <p id="todayLabel"></p>
     </div>
-    <div class="header-actions">
-      <button id="exportJsonBtn" class="secondary">JSON保存</button>
-      <label class="file-button secondary">JSON読込<input id="importJsonInput" type="file" accept="application/json"></label>
-    </div>
+    <button id="installBtn" class="ghost" hidden>ホーム画面に追加</button>
   </header>
 
-  <nav class="tabs" aria-label="メインメニュー">
-    <button class="tab active" data-view="today">今日</button>
-    <button class="tab" data-view="calendar">会社カレンダー</button>
-    <button class="tab" data-view="ledger">勤怠台帳</button>
-    <button class="tab" data-view="dashboard">集計</button>
-    <button class="tab" data-view="settings">設定</button>
-  </nav>
-
   <main>
+    <nav class="tabs" aria-label="画面切替">
+      <button class="tab active" data-view="today">今日</button>
+      <button class="tab" data-view="dashboard">集計</button>
+      <button class="tab" data-view="calendar">休日</button>
+      <button class="tab" data-view="ledger">台帳</button>
+      <button class="tab" data-view="settings">設定</button>
+    </nav>
+
     <section id="view-today" class="view active">
-      <div class="metric-grid">
-        <article class="metric danger"><span>代休残</span><strong id="todayCompBalance">0.0日</strong></article>
-        <article class="metric"><span>今月の時間外</span><strong id="todayMonthlyOvertime">0.0h</strong></article>
-        <article class="metric"><span>年間休日まで</span><strong id="todayHolidayRemaining">110日</strong></article>
-        <article class="metric"><span>36協定残</span><strong id="todayAgreementRemaining">360.0h</strong></article>
+      <div class="status-grid">
+        <article class="metric danger"><span>代休残</span><strong id="metricComp">0.0日</strong></article>
+        <article class="metric"><span>今月残業</span><strong id="metricMonthOt">0.0h</strong></article>
+        <article class="metric"><span>年残業</span><strong id="metricYearOt">0.0h</strong></article>
       </div>
 
-      <section class="panel">
-        <div class="panel-heading">
-          <h2 id="todayTitle">今日の入力</h2>
-          <span id="todayHolidayBadge" class="badge">勤務日</span>
-        </div>
-        <div class="form-grid">
-          <label>勤務区分<select id="todayWorkType"></select></label>
-          <label>出勤<input id="todayStart" type="time"></label>
-          <label>退勤<input id="todayEnd" type="time"></label>
-          <label>外出<input id="todayOut" type="time"></label>
-          <label>戻り<input id="todayReturn" type="time"></label>
-          <label class="span-2">備考<input id="todayNote" type="text" maxlength="100"></label>
-        </div>
-        <div class="calculation-preview" id="todayPreview"></div>
-        <div class="button-row">
-          <button id="saveTodayBtn" class="primary">今日の入力を保存</button>
-          <button id="clearTodayBtn" class="secondary">今日の入力を消去</button>
-        </div>
-      </section>
-    </section>
+      <article class="card input-card">
+        <label>勤務区分
+          <select id="workType">
+            <option>出勤</option><option>休日出勤</option><option>公休</option><option>有休</option><option>代休</option><option>特休</option>
+          </select>
+        </label>
 
-    <section id="view-calendar" class="view">
-      <section class="panel">
-        <div class="panel-heading">
-          <h2>会社カレンダー</h2>
-          <div class="inline-controls">
-            <button id="calendarPrev" class="secondary">前月</button>
-            <strong id="calendarMonthLabel"></strong>
-            <button id="calendarNext" class="secondary">次月</button>
-          </div>
+        <div class="time-grid">
+          <label>出勤<div class="time-row"><input id="start" type="time"><button class="now" data-target="start">今</button></div></label>
+          <label>退勤<div class="time-row"><input id="end" type="time"><button class="now" data-target="end">今</button></div></label>
+          <label>外出<div class="time-row"><input id="out" type="time"><button class="now" data-target="out">今</button></div></label>
+          <label>戻り<div class="time-row"><input id="back" type="time"><button class="now" data-target="back">今</button></div></label>
         </div>
-        <p class="hint">土曜＝所定休日、日曜＝法定休日を初期値にしています。日付をクリックすると上書きできます。</p>
-        <div id="calendarGrid" class="calendar-grid"></div>
-      </section>
-    </section>
 
-    <section id="view-ledger" class="view">
-      <section class="panel wide-panel">
-        <div class="panel-heading">
-          <h2>勤怠台帳</h2>
-          <div class="inline-controls">
-            <label>月度<select id="ledgerMonthSelect"></select></label>
-            <button id="exportCsvBtn" class="secondary">CSV出力</button>
-            <label class="file-button secondary">CSV読込<input id="importCsvInput" type="file" accept=".csv,text/csv"></label>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table id="ledgerTable">
-            <thead>
-              <tr>
-                <th>日付</th><th>休日区分</th><th>勤務区分</th><th>出勤</th><th>退勤</th><th>外出</th><th>戻り</th>
-                <th>自動休憩</th><th>就労</th><th>時間外</th><th>早朝</th><th>夕方</th><th>深夜</th>
-                <th>休日出勤</th><th>代休発生</th><th>代休取得</th><th>代休残</th><th>備考</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
+        <label>備考<textarea id="note" rows="2" placeholder="現場名、外出理由など"></textarea></label>
+        <button id="saveToday" class="primary">今日の勤怠を保存</button>
+        <p id="saveMessage" class="message" aria-live="polite"></p>
+      </article>
+
+      <article class="card summary-card">
+        <h2>今日の計算</h2>
+        <dl class="summary-list">
+          <div><dt>自動休憩</dt><dd id="todayBreak">0.00h</dd></div>
+          <div><dt>外出控除</dt><dd id="todayOutside">0.00h</dd></div>
+          <div><dt>就労時間</dt><dd id="todayWork">0.00h</dd></div>
+          <div><dt>時間外</dt><dd id="todayOt">0.00h</dd></div>
+          <div><dt>早朝／夕方／深夜</dt><dd id="todayBands">0.00 / 0.00 / 0.00h</dd></div>
+        </dl>
+      </article>
     </section>
 
     <section id="view-dashboard" class="view">
-      <div class="metric-grid">
-        <article class="metric danger"><span>現在の代休残</span><strong id="dashCompBalance">0.0日</strong></article>
-        <article class="metric"><span>年間予定休日</span><strong id="dashScheduledHolidays">0日</strong></article>
-        <article class="metric warning"><span>休日出勤</span><strong id="dashHolidayWorkDays">0日</strong></article>
-        <article class="metric good"><span>実質確保休日</span><strong id="dashEffectiveHolidays">0日</strong></article>
+      <div class="status-grid four">
+        <article class="metric danger"><span>代休残</span><strong id="dashComp">0.0日</strong></article>
+        <article class="metric"><span>予定休日</span><strong id="dashPlanned">0日</strong></article>
+        <article class="metric warning"><span>休日出勤</span><strong id="dashHolidayWork">0日</strong></article>
+        <article class="metric success"><span>実質休日</span><strong id="dashActualHoliday">0日</strong></article>
       </div>
-      <section class="panel">
-        <h2>月次集計</h2>
-        <div class="table-wrap">
-          <table id="monthlyTable">
-            <thead><tr><th>月度</th><th>予定休日</th><th>休日出勤</th><th>代休取得</th><th>月末代休残</th><th>実質休日</th><th>就労</th><th>時間外</th><th>深夜</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="panel">
-        <h2>四半期集計</h2>
-        <div class="table-wrap">
-          <table id="quarterTable">
-            <thead><tr><th>四半期</th><th>予定休日</th><th>休日出勤</th><th>代休取得</th><th>期末代休残</th><th>実質休日</th><th>就労</th><th>時間外</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
+      <article class="card">
+        <h2>36協定進捗</h2>
+        <div class="progress"><div id="yearOtBar"></div></div>
+        <p id="yearOtText"></p>
+      </article>
+      <article class="card">
+        <h2>月次一覧</h2>
+        <div class="table-wrap"><table><thead><tr><th>月度</th><th>就労</th><th>残業</th><th>休日出勤</th><th>代休残</th></tr></thead><tbody id="monthRows"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="view-calendar" class="view">
+      <article class="card">
+        <div class="section-head"><h2>会社カレンダー</h2><input id="calendarMonth" type="month"></div>
+        <p class="hint">初期値は土曜＝所定休日、日曜＝法定休日です。日付を押して変更します。</p>
+        <div id="calendarGrid" class="calendar-grid"></div>
+      </article>
+    </section>
+
+    <section id="view-ledger" class="view">
+      <article class="card">
+        <div class="section-head"><h2>勤怠台帳</h2><input id="ledgerMonth" type="month"></div>
+        <div class="table-wrap"><table><thead><tr><th>日付</th><th>区分</th><th>出勤</th><th>退勤</th><th>就労</th><th>残業</th><th>代休残</th></tr></thead><tbody id="ledgerRows"></tbody></table></div>
+      </article>
     </section>
 
     <section id="view-settings" class="view">
-      <section class="panel">
+      <article class="card settings-grid">
         <h2>一括設定</h2>
-        <div class="form-grid settings-grid">
-          <label>年度開始年<input id="settingYear" type="number" min="2020" max="2100"></label>
-          <label>年間休日目標<input id="settingHolidayTarget" type="number" min="0" step="1"></label>
-          <label>有休付与日数<input id="settingPaidLeave" type="number" min="0" step="0.5"></label>
-          <label>標準就労時間(h)<input id="settingStandardHours" type="number" min="0" step="0.25"></label>
-          <label>基本休憩(h)<input id="settingBaseBreak" type="number" min="0" step="0.05"></label>
-          <label>夜間追加休憩(h)<input id="settingExtraBreak" type="number" min="0" step="0.05"></label>
-          <label>追加休憩判定時刻<input id="settingExtraBreakAt" type="time"></label>
-          <label>丸め単位(分)<input id="settingRoundMinutes" type="number" min="1" step="1"></label>
-          <label>出勤丸め<select id="settingRoundStart"><option>切上</option><option>切捨</option><option>四捨五入</option></select></label>
-          <label>退勤丸め<select id="settingRoundEnd"><option>切上</option><option>切捨</option><option>四捨五入</option></select></label>
-          <label>月時間外上限(h)<input id="settingMonthlyLimit" type="number" min="0" step="1"></label>
-          <label>年時間外上限(h)<input id="settingAnnualLimit" type="number" min="0" step="1"></label>
-          <label>早朝開始<input id="settingEarlyStart" type="time"></label>
-          <label>標準開始<input id="settingStandardStart" type="time"></label>
-          <label>標準終了<input id="settingStandardEnd" type="time"></label>
-          <label>深夜開始<input id="settingNightStart" type="time"></label>
-          <label>深夜終了<input id="settingNightEnd" type="time"></label>
-        </div>
-        <div class="button-row"><button id="saveSettingsBtn" class="primary">設定を保存して全体へ反映</button></div>
-      </section>
-      <section class="panel">
-        <h2>データ管理</h2>
-        <p class="hint">ブラウザの保存領域を使います。定期的にJSON保存してください。</p>
+        <label>年度開始年<input id="fiscalYear" type="number" min="2020" max="2100"></label>
+        <label>年間休日目標<input id="annualHolidayTarget" type="number" step="1"></label>
+        <label>標準就労時間(h)<input id="standardHours" type="number" step="0.25"></label>
+        <label>基本休憩(h)<input id="baseBreak" type="number" step="0.25"></label>
+        <label>夜間追加休憩(h)<input id="extraBreak" type="number" step="0.25"></label>
+        <label>追加休憩判定<input id="extraBreakAfter" type="time"></label>
+        <label>丸め単位(分)<input id="roundMinutes" type="number" step="5"></label>
+        <label>出勤丸め<select id="roundStart"><option>切上</option><option>切捨</option><option>四捨五入</option></select></label>
+        <label>退勤丸め<select id="roundEnd"><option>切上</option><option>切捨</option><option>四捨五入</option></select></label>
+        <label>早朝開始<input id="earlyStart" type="time"></label>
+        <label>標準開始<input id="normalStart" type="time"></label>
+        <label>標準終了<input id="normalEnd" type="time"></label>
+        <label>深夜開始<input id="nightStart" type="time"></label>
+        <label>月残業上限(h)<input id="monthOtLimit" type="number"></label>
+        <label>年残業上限(h)<input id="yearOtLimit" type="number"></label>
+        <button id="saveSettings" class="primary">設定を保存</button>
+      </article>
+
+      <article class="card">
+        <h2>バックアップ</h2>
         <div class="button-row">
-          <button id="resetAllBtn" class="danger-button">全データを初期化</button>
+          <button id="exportJson">JSON保存</button>
+          <label class="file-button">JSON読込<input id="importJson" type="file" accept="application/json"></label>
+          <button id="exportCsv">CSV出力</button>
+          <button id="resetData" class="danger-button">全データ初期化</button>
         </div>
-      </section>
+      </article>
     </section>
   </main>
 
-  <dialog id="calendarDialog">
-    <form method="dialog" id="calendarForm">
-      <h3 id="calendarDialogTitle">休日設定</h3>
-      <label>休日区分<select id="calendarType"><option>勤務日</option><option>所定休日</option><option>法定休日</option><option>会社休業日</option></select></label>
-      <label>名称・理由<input id="calendarName" type="text" maxlength="50" placeholder="祝日、夏季休暇など"></label>
-      <div class="button-row">
-        <button value="cancel" class="secondary">キャンセル</button>
-        <button id="saveCalendarDayBtn" value="default" class="primary">保存</button>
-      </div>
+  <dialog id="holidayDialog">
+    <form method="dialog">
+      <h2 id="holidayDateLabel">休日設定</h2>
+      <label>区分<select id="holidayType"><option>勤務日</option><option>所定休日</option><option>法定休日</option><option>会社休業日</option></select></label>
+      <label>名称<input id="holidayName" placeholder="祝日、夏季休暇など"></label>
+      <div class="button-row"><button value="cancel">取消</button><button id="saveHoliday" value="default" class="primary">保存</button></div>
     </form>
   </dialog>
 
-  <div id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>
 
-function pad(n){ return String(n).padStart(2,'0'); }
-function dateKey(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
-function parseDate(k){ const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); }
-function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
-function formatDate(d){ return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`; }
-function fiscalStart(){ return new Date(state.settings.year,3,21); }
-function fiscalEnd(){ return new Date(state.settings.year+1,3,20); }
-function inFiscal(d){ return d>=fiscalStart() && d<=fiscalEnd(); }
-function allFiscalDates(){ const out=[]; for(let d=fiscalStart(); d<=fiscalEnd(); d=addDays(d,1)) out.push(new Date(d)); return out; }
-function monthPeriodIndex(d){
-  let idx=(d.getFullYear()-fiscalStart().getFullYear())*12+d.getMonth()-fiscalStart().getMonth();
-  if(d.getDate()<21) idx-=1;
-  return Math.max(0,Math.min(11,idx));
-}
-function periodLabel(idx){ const d=new Date(state.settings.year,3+idx,21); return `${d.getMonth()+1}月度`; }
-function periodRange(idx){ const start=new Date(state.settings.year,3+idx,21); const end=new Date(state.settings.year,4+idx,20); return {start,end}; }
-function minutes(t){ if(!t) return null; const [h,m]=t.split(':').map(Number); return h*60+m; }
-function timeFromMinutes(total){ total=((Math.round(total)%1440)+1440)%1440; return `${pad(Math.floor(total/60))}:${pad(total%60)}`; }
-function roundTime(t,method){
-  if(!t) return '';
-  const step=Number(state.settings.roundMinutes)||1; const v=minutes(t); let n;
-  if(method==='切上') n=Math.ceil(v/step)*step;
-  else if(method==='切捨') n=Math.floor(v/step)*step;
-  else n=Math.round(v/step)*step;
-  return timeFromMinutes(n);
-}
-function duration(start,end){ if(start==null||end==null) return 0; return end>=start?end-start:end+1440-start; }
-function overlap(start,end,bandStart,bandEnd){
-  if(start==null||end==null) return 0;
-  let e=end; if(e<start)e+=1440;
-  let bs=bandStart, be=bandEnd; if(be<=bs)be+=1440;
-  let total=Math.max(0,Math.min(e,be)-Math.max(start,bs));
-  total+=Math.max(0,Math.min(e,be+1440)-Math.max(start,bs+1440));
-  return total;
-}
-function calendarInfo(d){
-  const k=dateKey(d); const override=state.calendarOverrides[k];
-  const dow=d.getDay(); const base=dow===0?'法定休日':dow===6?'所定休日':'勤務日';
-  return { type: override?.type || base, name: override?.name || '', base };
-}
-function recordFor(k){ return state.records[k] || {workType:'',start:'',end:'',out:'',return:'',note:''}; }
-
-function calculateDay(k){
-  const d=parseDate(k), rec=recordFor(k), cal=calendarInfo(d), s=state.settings;
-  const roundedStart=roundTime(rec.start,s.roundStart), roundedEnd=roundTime(rec.end,s.roundEnd);
-  const st=minutes(roundedStart), en=minutes(roundedEnd);
-  const outside=duration(minutes(rec.out),minutes(rec.return));
-  const workedRaw=duration(st,en);
-  const active=['出勤','休日出勤','午前半休','午後半休'].includes(rec.workType);
-  const extraBreak=active && rec.start && rec.end && (minutes(rec.end)<minutes(rec.start) || minutes(rec.end)>=minutes(s.extraBreakAt)) ? Number(s.extraBreak) : 0;
-  const autoBreak=active ? Number(s.baseBreak)+extraBreak : 0;
-  const workHours=active ? Math.max(0,(workedRaw-outside)/60-autoBreak) : 0;
-  const standard=rec.workType==='出勤'?Number(s.standardHours):['午前半休','午後半休'].includes(rec.workType)?Number(s.standardHours)/2:0;
-  const overtime=Math.max(0,workHours-standard);
-  const early=Math.max(0,(overlap(st,en,minutes(s.earlyStart),minutes(s.standardStart))-overlap(minutes(rec.out),minutes(rec.return),minutes(s.earlyStart),minutes(s.standardStart)))/60);
-  const evening=Math.max(0,(overlap(st,en,minutes(s.standardEnd),minutes(s.nightStart))-overlap(minutes(rec.out),minutes(rec.return),minutes(s.standardEnd),minutes(s.nightStart)))/60);
-  const night=Math.max(0,(overlap(st,en,minutes(s.nightStart),minutes(s.nightEnd))-overlap(minutes(rec.out),minutes(rec.return),minutes(s.nightStart),minutes(s.nightEnd)))/60);
-  const holidayWork=(cal.type!=='勤務日' && workHours>0)?workHours:0;
-  const compEarned=(rec.workType==='休日出勤' && holidayWork>0)?Number(s.compPerHolidayWork):0;
-  const compTaken=rec.workType==='代休'?1:0;
-  const holidayTaken=['公休','代休'].includes(rec.workType)?1:0;
-  const paidLeave=rec.workType==='有休'?1:['午前半休','午後半休'].includes(rec.workType)?0.5:0;
-  return {k,d,rec,cal,roundedStart,roundedEnd,outside:outside/60,autoBreak,workHours,standard,overtime,early,evening,night,holidayWork,compEarned,compTaken,holidayTaken,paidLeave};
-}
-function calculations(){ return allFiscalDates().map(d=>calculateDay(dateKey(d))); }
-function compBalanceThrough(k){
-  let bal=0; for(const c of calculations()){ bal+=c.compEarned-c.compTaken; if(c.k===k) break; } return bal;
-}
-function aggregate(){
-  const rows=calculations(); let comp=0;
-  const months=Array.from({length:12},(_,idx)=>({idx,label:periodLabel(idx),scheduled:0,holidayWorkDays:0,compTaken:0,compEnd:0,effective:0,work:0,overtime:0,night:0,holidayWorkHours:0,paidLeave:0}));
-  for(const c of rows){
-    const idx=monthPeriodIndex(c.d), m=months[idx];
-    if(c.cal.type!=='勤務日')m.scheduled++;
-    if(c.compEarned>0)m.holidayWorkDays++;
-    m.compTaken+=c.compTaken; m.work+=c.workHours; m.overtime+=c.overtime; m.night+=c.night; m.holidayWorkHours+=c.holidayWork; m.paidLeave+=c.paidLeave;
-    comp+=c.compEarned-c.compTaken; m.compEnd=comp;
-  }
-  for(const m of months)m.effective=m.scheduled-m.holidayWorkDays+m.compTaken;
-  const annual={
-    scheduled:months.reduce((a,m)=>a+m.scheduled,0), holidayWorkDays:months.reduce((a,m)=>a+m.holidayWorkDays,0),
-    compTaken:months.reduce((a,m)=>a+m.compTaken,0), compBalance:comp,
-    effective:months.reduce((a,m)=>a+m.effective,0), work:months.reduce((a,m)=>a+m.work,0), overtime:months.reduce((a,m)=>a+m.overtime,0)
-  };
-  return {rows,months,annual};
+{
+  "name":"勤怠管理",
+  "short_name":"勤怠",
+  "start_url":"./",
+  "display":"standalone",
+  "background_color":"#f4f6f8",
+  "theme_color":"#17324d",
+  "icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
 }
 
-function setView(name){
-  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.view===name));
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===`view-${name}`));
-  if(name==='calendar')renderCalendar(); if(name==='ledger')renderLedger(); if(name==='dashboard')renderDashboard(); if(name==='settings')loadSettingsForm();
-}
-function toast(msg){ const el=document.getElementById('toast'); el.textContent=msg; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1800); }
-function fmt(n,d=2){ return Number(n||0).toFixed(d); }
+# 勤怠管理 Mobile PWA
 
-function populateWorkTypes(){
-  [document.getElementById('todayWorkType')].forEach(sel=>{ sel.innerHTML=WORK_TYPES.map(x=>`<option>${x}</option>`).join(''); });
-}
-function renderToday(){
-  const today=new Date(), k=dateKey(today), rec=recordFor(k), c=calculateDay(k), agg=aggregate();
-  document.getElementById('todayTitle').textContent=`${formatDate(today)}（${'日月火水木金土'[today.getDay()]}）`;
-  const badge=document.getElementById('todayHolidayBadge'); badge.textContent=c.cal.name?`${c.cal.type}・${c.cal.name}`:c.cal.type;
-  document.getElementById('todayWorkType').value=rec.workType||''; document.getElementById('todayStart').value=rec.start||''; document.getElementById('todayEnd').value=rec.end||'';
-  document.getElementById('todayOut').value=rec.out||''; document.getElementById('todayReturn').value=rec.return||''; document.getElementById('todayNote').value=rec.note||'';
-  const idx=monthPeriodIndex(today), month=agg.months[idx];
-  document.getElementById('todayCompBalance').textContent=`${fmt(agg.annual.compBalance,1)}日`;
-  document.getElementById('todayMonthlyOvertime').textContent=`${fmt(month.overtime,1)}h`;
-  document.getElementById('todayHolidayRemaining').textContent=`${Math.max(0,state.settings.holidayTarget-agg.annual.effective)}日`;
-  document.getElementById('todayAgreementRemaining').textContent=`${fmt(Math.max(0,state.settings.annualLimit-agg.annual.overtime),1)}h`;
-  renderTodayPreview();
-}
-function readTodayDraft(){ return {workType:todayWorkType.value,start:todayStart.value,end:todayEnd.value,out:todayOut.value,return:todayReturn.value,note:todayNote.value.trim()}; }
-function renderTodayPreview(){
-  const k=dateKey(new Date()), original=state.records[k], draft=readTodayDraft(); state.records[k]=draft; const c=calculateDay(k); if(original)state.records[k]=original;else delete state.records[k];
-  todayPreview.innerHTML=`<span>丸め：${c.roundedStart||'-'}～${c.roundedEnd||'-'}</span><span>自動休憩：${fmt(c.autoBreak)}h</span><span>外出：${fmt(c.outside)}h</span><span>就労：${fmt(c.workHours)}h</span><span>時間外：${fmt(c.overtime)}h</span><span>代休発生：${fmt(c.compEarned,1)}日</span>`;
-}
-function saveToday(){ const k=dateKey(new Date()); state.records[k]=readTodayDraft(); saveState(); renderAll(); toast('今日の勤怠を保存しました'); }
+GitHub Pagesで動く、スマホ優先の勤怠管理アプリです。
 
-function renderCalendar(){
-  const y=calendarCursor.getFullYear(), m=calendarCursor.getMonth(); calendarMonthLabel.textContent=`${y}年${m+1}月`;
-  const grid=calendarGrid; grid.innerHTML=''; ['日','月','火','水','木','金','土'].forEach(x=>grid.insertAdjacentHTML('beforeend',`<div class="calendar-head">${x}</div>`));
-  const first=new Date(y,m,1), last=new Date(y,m+1,0); for(let i=0;i<first.getDay();i++)grid.insertAdjacentHTML('beforeend','<div class="calendar-day empty"></div>');
-  for(let day=1;day<=last.getDate();day++){
-    const d=new Date(y,m,day), k=dateKey(d), info=calendarInfo(d), btn=document.createElement('button');
-    btn.className=`calendar-day ${info.type==='勤務日'?'workday':'holiday'} ${k===dateKey(new Date())?'today':''}`;
-    btn.innerHTML=`<div class="date">${day}</div><div class="type">${info.type}</div><div class="name">${info.name||''}</div>`;
-    btn.addEventListener('click',()=>openCalendarDialog(k)); grid.appendChild(btn);
-  }
-}
-function openCalendarDialog(k){ calendarEditingDate=k; const info=calendarInfo(parseDate(k)); calendarDialogTitle.textContent=`${formatDate(parseDate(k))} の設定`; calendarType.value=info.type; calendarName.value=info.name; calendarDialog.showModal(); }
-function saveCalendarDay(e){ e.preventDefault(); const d=parseDate(calendarEditingDate), dow=d.getDay(), base=dow===0?'法定休日':dow===6?'所定休日':'勤務日'; const type=calendarType.value, name=calendarName.value.trim(); if(type===base&&!name)delete state.calendarOverrides[calendarEditingDate];else state.calendarOverrides[calendarEditingDate]={type,name}; saveState(); calendarDialog.close(); renderAll(); toast('会社カレンダーを更新しました'); }
+## 公開方法
 
-function renderLedger(){
-  ledgerMonthSelect.innerHTML=Array.from({length:12},(_,i)=>`<option value="${i}">${periodLabel(i)}</option>`).join('');
-  if(!ledgerMonthSelect.dataset.ready){ ledgerMonthSelect.value=monthPeriodIndex(new Date()); ledgerMonthSelect.dataset.ready='1'; }
-  const idx=Number(ledgerMonthSelect.value), {start,end}=periodRange(idx), tbody=ledgerTable.querySelector('tbody'); tbody.innerHTML='';
-  let bal=0; for(const c of calculations()){
-    bal+=c.compEarned-c.compTaken; if(c.d<start||c.d>end)continue;
-    const tr=document.createElement('tr'); if(c.d.getDate()===21)tr.classList.add('period-start'); tr.classList.add(c.cal.type==='勤務日'?'calendar-workday':'calendar-holiday');
-    const typeClass=c.rec.workType?`type-${c.rec.workType}`:'';
-    tr.innerHTML=`<td>${formatDate(c.d)} ${'日月火水木金土'[c.d.getDay()]}</td><td>${c.cal.type}${c.cal.name?`・${c.cal.name}`:''}</td><td class="work-type ${typeClass}">${c.rec.workType||''}</td><td>${c.rec.start||''}</td><td>${c.rec.end||''}</td><td>${c.rec.out||''}</td><td>${c.rec.return||''}</td><td>${fmt(c.autoBreak)}</td><td>${fmt(c.workHours)}</td><td>${fmt(c.overtime)}</td><td>${fmt(c.early)}</td><td>${fmt(c.evening)}</td><td>${fmt(c.night)}</td><td>${fmt(c.holidayWork)}</td><td>${fmt(c.compEarned,1)}</td><td>${fmt(c.compTaken,1)}</td><td class="${bal>0?'balance-positive':''}">${fmt(bal,1)}</td><td>${c.rec.note||''}</td>`;
-    tbody.appendChild(tr);
-  }
-}
-function renderDashboard(){
-  const {months,annual}=aggregate(); dashCompBalance.textContent=`${fmt(annual.compBalance,1)}日`; dashScheduledHolidays.textContent=`${annual.scheduled}日`; dashHolidayWorkDays.textContent=`${annual.holidayWorkDays}日`; dashEffectiveHolidays.textContent=`${fmt(annual.effective,1)}日`;
-  monthlyTable.querySelector('tbody').innerHTML=months.map(m=>`<tr><td>${m.label}</td><td>${m.scheduled}</td><td>${m.holidayWorkDays}</td><td>${fmt(m.compTaken,1)}</td><td class="${m.compEnd>0?'balance-positive':''}">${fmt(m.compEnd,1)}</td><td>${fmt(m.effective,1)}</td><td>${fmt(m.work)}</td><td>${fmt(m.overtime)}</td><td>${fmt(m.night)}</td></tr>`).join('');
-  const quarters=[0,1,2,3].map(q=>{const ms=months.slice(q*3,q*3+3);return {label:`Q${q+1}`,scheduled:sum(ms,'scheduled'),holidayWorkDays:sum(ms,'holidayWorkDays'),compTaken:sum(ms,'compTaken'),compEnd:ms[2].compEnd,effective:sum(ms,'effective'),work:sum(ms,'work'),overtime:sum(ms,'overtime')}});
-  quarterTable.querySelector('tbody').innerHTML=quarters.map(q=>`<tr><td>${q.label}</td><td>${q.scheduled}</td><td>${q.holidayWorkDays}</td><td>${fmt(q.compTaken,1)}</td><td class="${q.compEnd>0?'balance-positive':''}">${fmt(q.compEnd,1)}</td><td>${fmt(q.effective,1)}</td><td>${fmt(q.work)}</td><td>${fmt(q.overtime)}</td></tr>`).join('');
-}
-function sum(arr,key){return arr.reduce((a,x)=>a+Number(x[key]||0),0)}
+1. このフォルダ内の全ファイルをGitHubリポジトリ直下へアップロード
+2. Settings → Pages
+3. Deploy from a branch
+4. main / root を選択
+5. 表示されたURLをスマホで開く
 
-function loadSettingsForm(){ const s=state.settings; const map={settingYear:'year',settingHolidayTarget:'holidayTarget',settingPaidLeave:'paidLeave',settingStandardHours:'standardHours',settingBaseBreak:'baseBreak',settingExtraBreak:'extraBreak',settingExtraBreakAt:'extraBreakAt',settingRoundMinutes:'roundMinutes',settingRoundStart:'roundStart',settingRoundEnd:'roundEnd',settingMonthlyLimit:'monthlyLimit',settingAnnualLimit:'annualLimit',settingEarlyStart:'earlyStart',settingStandardStart:'standardStart',settingStandardEnd:'standardEnd',settingNightStart:'nightStart',settingNightEnd:'nightEnd'}; for(const [id,key] of Object.entries(map))document.getElementById(id).value=s[key]; }
-function saveSettings(){
-  const numeric=['Year','HolidayTarget','PaidLeave','StandardHours','BaseBreak','ExtraBreak','RoundMinutes','MonthlyLimit','AnnualLimit'];
-  const fields={Year:'year',HolidayTarget:'holidayTarget',PaidLeave:'paidLeave',StandardHours:'standardHours',BaseBreak:'baseBreak',ExtraBreak:'extraBreak',ExtraBreakAt:'extraBreakAt',RoundMinutes:'roundMinutes',RoundStart:'roundStart',RoundEnd:'roundEnd',MonthlyLimit:'monthlyLimit',AnnualLimit:'annualLimit',EarlyStart:'earlyStart',StandardStart:'standardStart',StandardEnd:'standardEnd',NightStart:'nightStart',NightEnd:'nightEnd'};
-  for(const [suffix,key] of Object.entries(fields)){const v=document.getElementById(`setting${suffix}`).value; state.settings[key]=numeric.includes(suffix)?Number(v):v;}
-  saveState(); renderAll(); toast('設定を保存しました');
-}
-function exportJson(){ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); download(blob,`attendance-backup-${dateKey(new Date())}.json`); }
-function importJson(file){ const r=new FileReader(); r.onload=()=>{try{state=JSON.parse(r.result);saveState();renderAll();toast('JSONを読み込みました')}catch{alert('JSONを読み込めませんでした')}};r.readAsText(file); }
+## スマホへの追加
 
-function parseCsv(text){
-  const rows=[]; let row=[], cell='', quoted=false;
-  text=text.replace(/^\ufeff/,'');
-  for(let i=0;i<text.length;i++){
-    const ch=text[i];
-    if(quoted){
-      if(ch==='"' && text[i+1]==='"'){cell+='"';i++;}
-      else if(ch==='"')quoted=false;
-      else cell+=ch;
-    }else{
-      if(ch==='"')quoted=true;
-      else if(ch===','){row.push(cell);cell='';}
-      else if(ch==='\n'){row.push(cell.replace(/\r$/,''));rows.push(row);row=[];cell='';}
-      else cell+=ch;
-    }
-  }
-  if(cell||row.length){row.push(cell);rows.push(row);}
-  return rows;
-}
-function importCsv(file){
-  const r=new FileReader();
-  r.onload=()=>{
-    try{
-      const rows=parseCsv(r.result); if(rows.length<2)throw new Error('empty');
-      const headers=rows[0].map(x=>x.trim());
-      const aliases={
-        date:['日付','date'], workType:['勤務区分','workType'], start:['出勤','start'], end:['退勤','end'],
-        out:['外出','out'], return:['戻り','return'], note:['備考','note']
-      };
-      const index={};
-      for(const [key,names] of Object.entries(aliases)) index[key]=headers.findIndex(h=>names.includes(h));
-      if(index.date<0)throw new Error('日付列がありません');
-      let count=0;
-      for(const row of rows.slice(1)){
-        let raw=row[index.date]; if(!raw)continue;
-        raw=raw.trim().replaceAll('/','-');
-        const parts=raw.split('-').map(Number); if(parts.length!==3)continue;
-        const k=`${parts[0]}-${pad(parts[1])}-${pad(parts[2])}`;
-        if(!inFiscal(parseDate(k)))continue;
-        const val=key=>index[key]>=0?(row[index[key]]||'').trim():'';
-        state.records[k]={workType:val('workType'),start:val('start'),end:val('end'),out:val('out'),return:val('return'),note:val('note')};
-        count++;
-      }
-      saveState();renderAll();toast(`${count}件のCSVデータを読み込みました`);
-    }catch(e){alert(`CSVを読み込めませんでした：${e.message}`);}
-  };
-  r.readAsText(file,'UTF-8');
-}
+- Android Chrome: メニュー → ホーム画面に追加
+- iPhone Safari: 共有 → ホーム画面に追加
 
-function exportCsv(){
-  const rows=[['日付','休日区分','勤務区分','出勤','退勤','外出','戻り','自動休憩','就労','時間外','早朝','夕方','深夜','休日出勤','代休発生','代休取得','備考']];
-  for(const c of calculations())rows.push([c.k,c.cal.type,c.rec.workType,c.rec.start,c.rec.end,c.rec.out,c.rec.return,fmt(c.autoBreak),fmt(c.workHours),fmt(c.overtime),fmt(c.early),fmt(c.evening),fmt(c.night),fmt(c.holidayWork),fmt(c.compEarned,1),fmt(c.compTaken,1),c.rec.note]);
-  const csv='\ufeff'+rows.map(r=>r.map(v=>`"${String(v??'').replaceAll('"','""')}"`).join(',')).join('\r\n'); download(new Blob([csv],{type:'text/csv'}),`attendance-${state.settings.year}.csv`);
-}
-function download(blob,name){ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
-function resetAll(){ if(confirm('全ての勤怠・会社カレンダー・設定を初期化しますか？')){state=clone(defaults);saveState();renderAll();toast('初期化しました')} }
-function renderAll(){ document.getElementById('periodLabel').textContent=`${state.settings.year}/4/21～${state.settings.year+1}/4/20・毎月20日締め`; renderToday(); if(document.getElementById('view-calendar').classList.contains('active'))renderCalendar(); if(document.getElementById('view-ledger').classList.contains('active'))renderLedger(); if(document.getElementById('view-dashboard').classList.contains('active'))renderDashboard(); }
+## 主な機能
 
-function init(){
-  populateWorkTypes(); calendarCursor=new Date();
-  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
-  ['todayWorkType','todayStart','todayEnd','todayOut','todayReturn'].forEach(id=>document.getElementById(id).addEventListener('input',renderTodayPreview));
-  saveTodayBtn.addEventListener('click',saveToday); clearTodayBtn.addEventListener('click',()=>{delete state.records[dateKey(new Date())];saveState();renderAll();toast('今日の入力を消去しました')});
-  calendarPrev.addEventListener('click',()=>{calendarCursor=new Date(calendarCursor.getFullYear(),calendarCursor.getMonth()-1,1);renderCalendar()});
-  calendarNext.addEventListener('click',()=>{calendarCursor=new Date(calendarCursor.getFullYear(),calendarCursor.getMonth()+1,1);renderCalendar()});
-  saveCalendarDayBtn.addEventListener('click',saveCalendarDay); ledgerMonthSelect.addEventListener('change',renderLedger);
-  saveSettingsBtn.addEventListener('click',saveSettings); exportJsonBtn.addEventListener('click',exportJson); importJsonInput.addEventListener('change',e=>e.target.files[0]&&importJson(e.target.files[0])); exportCsvBtn.addEventListener('click',exportCsv); importCsvInput.addEventListener('change',e=>e.target.files[0]&&importCsv(e.target.files[0])); resetAllBtn.addEventListener('click',resetAll);
-  renderAll();
-}
-init();
+- 出勤・退勤・外出・戻りの「今」ボタン
+- 自動休憩、夜間追加休憩、丸め
+- 代休発生・取得・残数
+- 会社カレンダー
+- 月次・年間残業、36協定進捗
+- JSONバックアップ、CSV出力
+- オフライン利用
+
+## データ保存
+
+データは端末のブラウザ内（localStorage）へ保存されます。別端末とは同期しません。定期的にJSON保存を行ってください。
+
+:root{--navy:#17324d;--blue:#2f75b5;--bg:#f4f6f8;--card:#fff;--text:#17212b;--muted:#657383;--border:#d9e1e8;--danger:#f5d4d0;--warn:#fce7c2;--success:#dcefd8;--accent:#e5f0f8}*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}button,input,select,textarea{font:inherit}.app-header{position:sticky;top:0;z-index:10;background:var(--navy);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}.app-header h1{margin:0;font-size:1.25rem}.app-header p{margin:2px 0 0;font-size:.85rem;opacity:.85}main{max-width:900px;margin:auto;padding:12px 12px 80px}.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:12px}.tab{border:0;padding:11px 4px;border-radius:10px;background:#e5e9ed;color:#34404c}.tab.active{background:var(--blue);color:#fff}.view{display:none}.view.active{display:block}.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:12px}.card h2{font-size:1.05rem;margin:0 0 12px}.status-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.status-grid.four{grid-template-columns:repeat(4,1fr)}.metric{background:var(--accent);border-radius:14px;padding:12px;text-align:center;min-height:78px;display:flex;flex-direction:column;justify-content:center}.metric span{font-size:.78rem;color:var(--muted)}.metric strong{font-size:1.25rem}.metric.danger{background:var(--danger)}.metric.warning{background:var(--warn)}.metric.success{background:var(--success)}label{display:block;font-size:.9rem;margin-bottom:12px}input,select,textarea{width:100%;margin-top:5px;border:1px solid var(--border);border-radius:10px;padding:11px;background:#fff}input[type=time],input[type=month]{min-width:0}.time-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.time-row{display:grid;grid-template-columns:1fr 48px;gap:6px}.time-row input{margin-top:5px}.now{margin-top:5px;border:1px solid var(--border);border-radius:10px;background:#eef3f7}.primary{border:0;border-radius:11px;padding:13px;background:var(--blue);color:#fff;font-weight:700;width:100%}.ghost{border:1px solid #fff;background:transparent;color:#fff;border-radius:10px;padding:8px}.message{min-height:1.2em;color:#176b3a}.summary-list{margin:0}.summary-list div{display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:9px 0}.summary-list dt{color:var(--muted)}.summary-list dd{margin:0;font-weight:700}.progress{height:12px;border-radius:20px;background:#e4e8ec;overflow:hidden}.progress div{height:100%;width:0;background:var(--blue);transition:width .2s}.table-wrap{overflow:auto}.table-wrap table{border-collapse:collapse;width:100%;min-width:560px}.table-wrap th,.table-wrap td{border-bottom:1px solid var(--border);padding:9px 7px;text-align:right;white-space:nowrap}.table-wrap th:first-child,.table-wrap td:first-child{text-align:left}.section-head{display:flex;justify-content:space-between;gap:12px;align-items:center}.section-head input{width:auto;margin:0}.hint{color:var(--muted);font-size:.85rem}.calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.day{border:1px solid var(--border);border-radius:9px;background:#fff;min-height:58px;padding:5px;text-align:left}.day small{display:block;color:var(--muted)}.day.holiday{background:var(--danger)}.day.company{background:var(--warn)}.day.work{background:#f5f9fc}.day.outside{opacity:.3}.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.settings-grid h2,.settings-grid button{grid-column:1/-1}.button-row{display:flex;flex-wrap:wrap;gap:8px}.button-row button,.file-button{border:1px solid var(--border);border-radius:10px;background:#fff;padding:10px 12px;cursor:pointer}.file-button input{display:none}.danger-button{color:#9c0006!important;background:#f8dddd!important}dialog{border:0;border-radius:16px;width:min(92vw,420px)}dialog::backdrop{background:#0008}dialog form{padding:4px}.type-出勤{background:#e2f0d9}.type-休日出勤{background:#f4cccc}.type-公休{background:#e7e6e6}.type-有休{background:#fff2cc}.type-代休{background:#e4dfec}@media(max-width:620px){.status-grid.four{grid-template-columns:1fr 1fr}.metric strong{font-size:1.1rem}.settings-grid{grid-template-columns:1fr}.time-grid{grid-template-columns:1fr 1fr}.tabs{position:sticky;top:66px;z-index:9}.tab{font-size:.82rem}.calendar-grid{gap:3px}.day{min-height:52px;font-size:.85rem}}
+
+const CACHE='attendance-pwa-v2';
+const ASSETS=['./','index.html','styles.css','app.js','manifest.webmanifest','icon.svg'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
+self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request))));
+
+'use strict';
+const KEY='attendancePwaV2';
+const defaults={settings:{fiscalYear:new Date().getFullYear(),annualHolidayTarget:110,standardHours:8,baseBreak:1,extraBreak:.25,extraBreakAfter:'18:00',roundMinutes:15,roundStart:'切上',roundEnd:'切捨',earlyStart:'05:00',normalStart:'08:30',normalEnd:'17:30',nightStart:'22:00',monthOtLimit:45,yearOtLimit:360},records:{},calendar:{}};
+let state=load();let deferredPrompt=null;let dialogDate='';
+const $=id=>document.getElementById(id);
+function load(){try{return Object.assign({},defaults,JSON.parse(localStorage.getItem(KEY)||'{}'),{settings:Object.assign({},defaults.settings,JSON.parse(localStorage.getItem(KEY)||'{}').settings||{})});}catch{return structuredClone(defaults)}}
+function persist(){localStorage.setItem(KEY,JSON.stringify(state));}
+function iso(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+function hm(date=new Date()){return `${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`}
+function mins(t){if(!t)return null;const [h,m]=t.split(':').map(Number);return h*60+m}
+function roundTime(t,unit,mode){if(!t)return'';const v=mins(t);let r=mode==='切上'?Math.ceil(v/unit)*unit:mode==='切捨'?Math.floor(v/unit)*unit:Math.round(v/unit)*unit;r%=1440;return `${String(Math.floor(r/60)).padStart(2,'0')}:${String(r%60).padStart(2,'0')}`}
+function duration(a,b){let x=mins(a),y=mins(b);if(x==null||y==null)return 0;if(y<x)y+=1440;return (y-x)/60}
+function overlap(start,end,bs,be){let s=mins(start),e=mins(end),a=mins(bs),b=mins(be);if([s,e,a,b].some(v=>v==null))return 0;if(e<s)e+=1440;if(b<=a)b+=1440;let total=Math.max(0,Math.min(e,b)-Math.max(s,a));total+=Math.max(0,Math.min(e,b+1440)-Math.max(s,a+1440));return total/60}
+function fiscalBounds(){const y=+state.settings.fiscalYear;return [new Date(y,3,21),new Date(y+1,3,20)]}
+function fiscalMonthIndex(date){const [start]=fiscalBounds();let i=(date.getFullYear()-start.getFullYear())*12+date.getMonth()-start.getMonth();if(date.getDate()<21)i--;return Math.max(0,Math.min(11,i))}
+function fiscalMonthLabel(i){return `${((3+i)%12)+1}月度`}
+function defaultHoliday(date){const day=date.getDay();if(day===0)return{type:'法定休日',name:''};if(day===6)return{type:'所定休日',name:''};return{type:'勤務日',name:''}}
+function holidayFor(key){const d=new Date(key+'T00:00:00');return state.calendar[key]||defaultHoliday(d)}
+function calcRecord(key,rec={}){const s=state.settings;const rs=roundTime(rec.start,s.roundMinutes,s.roundStart),re=roundTime(rec.end,s.roundMinutes,s.roundEnd);const isWork=['出勤','休日出勤'].includes(rec.type);const extra=(rec.end&&rec.start&&(mins(rec.end)<mins(rec.start)||mins(rec.end)>=mins(s.extraBreakAfter)))?s.extraBreak:0;const br=isWork?s.baseBreak+extra:0;const outside=duration(rec.out,rec.back);const gross=duration(rs,re);const work=Math.max(0,gross-br-outside);const standard=rec.type==='出勤'?s.standardHours:0;const overtime=Math.max(0,work-standard);let early=overlap(rs,re,s.earlyStart,s.normalStart),evening=overlap(rs,re,s.normalEnd,s.nightStart),night=overlap(rs,re,s.nightStart,s.earlyStart);if(rec.out&&rec.back){early=Math.max(0,early-overlap(rec.out,rec.back,s.earlyStart,s.normalStart));evening=Math.max(0,evening-overlap(rec.out,rec.back,s.normalEnd,s.nightStart));night=Math.max(0,night-overlap(rec.out,rec.back,s.nightStart,s.earlyStart));}const hol=holidayFor(key);const holidayWork=isWork&&hol.type!=='勤務日'?work:0;const compEarn=rec.type==='休日出勤'&&holidayWork>0?1:0;const compUse=rec.type==='代休'?1:0;return{rs,re,breakHours:br,outside,work,standard,overtime,early,evening,night,holidayWork,compEarn,compUse,hol}}
+function allKeys(){const [a,b]=fiscalBounds(),arr=[];for(let d=new Date(a);d<=b;d.setDate(d.getDate()+1))arr.push(iso(d));return arr}
+function stats(){let comp=0,yearOt=0,holidayWorkDays=0,planned=0,actualHoliday=0;const months=Array.from({length:12},(_,i)=>({label:fiscalMonthLabel(i),work:0,ot:0,holidayWork:0,comp:0}));for(const key of allKeys()){const rec=state.records[key]||{};const c=calcRecord(key,rec);if(c.hol.type!=='勤務日')planned++;comp+=c.compEarn-c.compUse;yearOt+=c.overtime;if(c.compEarn)holidayWorkDays++;const i=fiscalMonthIndex(new Date(key+'T00:00:00'));months[i].work+=c.work;months[i].ot+=c.overtime;months[i].holidayWork+=c.compEarn;months[i].comp=comp;}actualHoliday=planned-holidayWorkDays+Object.values(state.records).filter(r=>r.type==='代休').length;return{comp,yearOt,holidayWorkDays,planned,actualHoliday,months}}
+function monthStats(date=new Date()){const i=fiscalMonthIndex(date);return stats().months[i]}
+function renderToday(){const key=iso(),rec=state.records[key]||{type:'出勤'};$('todayLabel').textContent=new Intl.DateTimeFormat('ja-JP',{dateStyle:'full'}).format(new Date());$('workType').value=rec.type||'出勤';['start','end','out','back','note'].forEach(id=>$(id).value=rec[id]||'');const c=calcRecord(key,rec),st=stats(),ms=monthStats();$('metricComp').textContent=st.comp.toFixed(1)+'日';$('metricMonthOt').textContent=ms.ot.toFixed(1)+'h';$('metricYearOt').textContent=st.yearOt.toFixed(1)+'h';$('todayBreak').textContent=c.breakHours.toFixed(2)+'h';$('todayOutside').textContent=c.outside.toFixed(2)+'h';$('todayWork').textContent=c.work.toFixed(2)+'h';$('todayOt').textContent=c.overtime.toFixed(2)+'h';$('todayBands').textContent=`${c.early.toFixed(2)} / ${c.evening.toFixed(2)} / ${c.night.toFixed(2)}h`;}
+function renderDashboard(){const st=stats();$('dashComp').textContent=st.comp.toFixed(1)+'日';$('dashPlanned').textContent=st.planned+'日';$('dashHolidayWork').textContent=st.holidayWorkDays+'日';$('dashActualHoliday').textContent=st.actualHoliday+'日';const pct=Math.min(100,st.yearOt/state.settings.yearOtLimit*100);$('yearOtBar').style.width=pct+'%';$('yearOtText').textContent=`${st.yearOt.toFixed(1)} / ${state.settings.yearOtLimit} h（残り ${(state.settings.yearOtLimit-st.yearOt).toFixed(1)} h）`;$('monthRows').innerHTML=st.months.map(m=>`<tr><td>${m.label}</td><td>${m.work.toFixed(1)}</td><td>${m.ot.toFixed(1)}</td><td>${m.holidayWork}</td><td>${m.comp.toFixed(1)}</td></tr>`).join('');}
+function renderCalendar(){const val=$('calendarMonth').value||iso().slice(0,7);$('calendarMonth').value=val;const [y,m]=val.split('-').map(Number),first=new Date(y,m-1,1),start=new Date(y,m-1,1-first.getDay()),cells=[];for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const key=iso(d),h=holidayFor(key),cls=d.getMonth()!==m-1?'outside':h.type==='勤務日'?'work':h.type==='会社休業日'?'company':'holiday';cells.push(`<button class="day ${cls}" data-date="${key}"><b>${d.getDate()}</b><small>${h.name||h.type}</small></button>`)}$('calendarGrid').innerHTML=cells.join('');document.querySelectorAll('.day').forEach(b=>b.addEventListener('click',()=>openHoliday(b.dataset.date)));}
+function renderLedger(){const val=$('ledgerMonth').value||iso().slice(0,7);$('ledgerMonth').value=val;const [y,m]=val.split('-').map(Number),days=new Date(y,m,0).getDate();let comp=0;for(const key of allKeys()){const c=calcRecord(key,state.records[key]||{});comp+=c.compEarn-c.compUse;if(key.slice(0,7)===val){const r=state.records[key]||{},tr=document.createElement('tr');tr.className='type-'+(r.type||'');tr.innerHTML=`<td>${key.slice(5)} (${holidayFor(key).type})</td><td>${r.type||''}</td><td>${r.start||''}</td><td>${r.end||''}</td><td>${c.work.toFixed(2)}</td><td>${c.overtime.toFixed(2)}</td><td>${comp.toFixed(1)}</td>`;$('ledgerRows').appendChild(tr)}}if(!$('ledgerRows').children.length)$('ledgerRows').innerHTML='<tr><td colspan="7">データなし</td></tr>';}
+function renderSettings(){Object.keys(state.settings).forEach(k=>{const el=$(k);if(el)el.value=state.settings[k]});}
+function renderAll(){renderToday();renderDashboard();renderCalendar();$('ledgerRows').innerHTML='';renderLedger();renderSettings();}
+function openHoliday(key){dialogDate=key;const h=holidayFor(key);$('holidayDateLabel').textContent=key;$('holidayType').value=h.type;$('holidayName').value=h.name||'';$('holidayDialog').showModal();}
+function saveToday(){const key=iso();state.records[key]={type:$('workType').value,start:$('start').value,end:$('end').value,out:$('out').value,back:$('back').value,note:$('note').value};persist();renderAll();$('saveMessage').textContent='保存しました';setTimeout(()=>$('saveMessage').textContent='',1800)}
+function saveSettings(){Object.keys(state.settings).forEach(k=>{const el=$(k);if(!el)return;state.settings[k]=el.type==='number'?Number(el.value):el.value});persist();renderAll();alert('設定を保存しました')}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
+function exportCsv(){const rows=[['日付','勤務区分','出勤','退勤','外出','戻り','備考']];Object.entries(state.records).sort().forEach(([k,r])=>rows.push([k,r.type||'',r.start||'',r.end||'',r.out||'',r.back||'',r.note||'']));download('attendance.csv','\ufeff'+rows.map(r=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\n'),'text/csv')}
+function setup(){document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab,.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('view-'+b.dataset.view).classList.add('active');if(b.dataset.view==='ledger'){$('ledgerRows').innerHTML='';renderLedger()}}));document.querySelectorAll('.now').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();$(b.dataset.target).value=hm();renderToday()}));['workType','start','end','out','back'].forEach(id=>$(id).addEventListener('change',renderToday));$('saveToday').addEventListener('click',saveToday);$('calendarMonth').addEventListener('change',renderCalendar);$('ledgerMonth').addEventListener('change',()=>{$('ledgerRows').innerHTML='';renderLedger()});$('saveHoliday').addEventListener('click',()=>{state.calendar[dialogDate]={type:$('holidayType').value,name:$('holidayName').value};persist();renderAll()});$('saveSettings').addEventListener('click',saveSettings);$('exportJson').addEventListener('click',()=>download('attendance-backup.json',JSON.stringify(state,null,2),'application/json'));$('importJson').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{state=JSON.parse(r.result);persist();renderAll();alert('復元しました')};r.readAsText(f)});$('exportCsv').addEventListener('click',exportCsv);$('resetData').addEventListener('click',()=>{if(confirm('すべてのデータを削除しますか？')){state=structuredClone(defaults);persist();renderAll()}});window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').addEventListener('click',async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true}});if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');renderAll();}
+setup();
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#17324d"/><rect x="92" y="118" width="328" height="300" rx="34" fill="#fff"/><path d="M92 190h328" stroke="#2f75b5" stroke-width="34"/><path d="M160 82v72M352 82v72" stroke="#fff" stroke-width="28" stroke-linecap="round"/><path d="m170 306 55 55 120-137" fill="none" stroke="#2f75b5" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/></svg>
